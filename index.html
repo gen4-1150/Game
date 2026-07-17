@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hardware Hero - 1280x720 HD Edition</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Kanit:wght@300;500&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background: radial-gradient(circle, #0f172a 0%, #020617 100%);
+            color: #ffffff;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Kanit', 'Segoe UI', sans-serif;
+        }
+
+        /* ปรับขนาดหน้าจอหลักเป็น 1280x720 */
+        #game-container {
+            position: relative;
+            width: 1280px;
+            height: 720px;
+            border: 3px solid #00f0ff;
+            box-shadow: 0 0 40px rgba(0, 240, 255, 0.25);
+            border-radius: 16px;
+            overflow: hidden;
+            background: #030712;
+        }
+
+        #webcam { display: none; }
+        #gameCanvas { width: 100%; height: 100%; }
+
+        #ui-overlay {
+            position: absolute;
+            top: 25px;
+            left: 25px;
+            right: 25px;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+            z-index: 5;
+            display: none;
+        }
+
+        .ui-box {
+            background: rgba(15, 23, 42, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 12px 24px;
+            border-radius: 12px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.1rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        #score-board { border-bottom: 3px solid #ff007f; color: #ff007f; text-shadow: 0 0 10px rgba(255, 0, 127, 0.5); }
+        #timer { border-bottom: 3px solid #00f0ff; color: #00f0ff; text-shadow: 0 0 10px rgba(0, 240, 255, 0.5); }
+        #lives-board { border-bottom: 3px solid #ffea00; color: #ffea00; text-shadow: 0 0 10px rgba(255, 234, 0, 0.5); font-family: 'Kanit', sans-serif;}
+
+        #instruction {
+            position: absolute;
+            bottom: 205px; /* ปรับพิกัดความสูงให้อยู่เหนือคลังอุปกรณ์ที่ขยับขึ้น */
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 240, 255, 0.1);
+            border: 1px solid #00f0ff;
+            backdrop-filter: blur(4px);
+            padding: 8px 24px;
+            border-radius: 30px;
+            font-size: 0.95rem;
+            font-weight: 500;
+            pointer-events: none;
+            color: #ffffff;
+            z-index: 5;
+            display: none;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+
+        .screen-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at center, rgba(7, 11, 22, 0.98) 0%, rgba(3, 7, 18, 0.99) 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+        }
+
+        .screen-overlay::before {
+            content: "";
+            position: absolute;
+            width: 100%; height: 100%;
+            background-image: linear-gradient(rgba(0, 240, 255, 0.03) 1px, transparent 1px),
+                              linear-gradient(90deg, rgba(0, 240, 255, 0.03) 1px, transparent 1px);
+            background-size: 24px 24px;
+            pointer-events: none;
+        }
+
+        .screen-overlay h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 4rem;
+            font-weight: 900;
+            color: #00f0ff;
+            text-shadow: 0 0 25px rgba(0, 240, 255, 0.6);
+            margin-bottom: 20px;
+            letter-spacing: 5px;
+        }
+
+        .screen-overlay p {
+            font-size: 1.2rem;
+            color: #94a3b8;
+            margin-bottom: 40px;
+            text-align: center;
+            max-width: 600px;
+            line-height: 1.7;
+        }
+
+        .cyber-btn {
+            font-family: 'Orbitron', sans-serif;
+            background: transparent;
+            border: 2px solid #ff007f;
+            color: #ff007f;
+            padding: 16px 48px;
+            font-size: 1.3rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            cursor: pointer;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+        }
+
+        .cyber-btn:hover {
+            background: #ff007f;
+            color: #ffffff;
+            box-shadow: 0 0 35px #ff007f;
+            transform: translateY(-2px);
+        }
+
+        #game-over-screen { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <video id="webcam" autoplay playsinline></video>
+        <canvas id="gameCanvas" width="1280" height="720"></canvas>
+
+        <div id="ui-overlay">
+            <div class="ui-box" id="score-board">SCORE: <span id="score">0</span></div>
+            <div class="ui-box" id="lives-board">SYSTEM HP: <span id="lives">❤️❤️❤️</span></div>
+            <div class="ui-box" id="timer">TIME: <span id="time-left">60</span>S</div>
+        </div>
+        <div id="instruction">⚡ ใช้นิ้วชี้และนิ้วโป้งหนีบเข้าหากัน (Pinch) เพื่อคีบจับชิ้นส่วนอุปกรณ์ ⚡</div>
+
+        <div id="start-screen" class="screen-overlay">
+            <h1>HARDWARE HERO</h1>
+            <p>ระบบจำลองประกอบคอมพิวเตอร์ Web AR ลากรูปภาพชิ้นส่วนอุปกรณ์ไปติดตั้งลงบนช่องเมนบอร์ดให้ถูกต้องตามขั้นตอนจริง!</p>
+            <button class="cyber-btn" onclick="startGame()">INITIALIZE</button>
+        </div>
+
+        <div id="game-over-screen" class="screen-overlay">
+            <h1 id="game-over-title">SYSTEM FAILURE</h1>
+            <p id="game-over-msg">พลังชีวิตหมดลงแล้ว!</p>
+            <div style="font-family: 'Orbitron', sans-serif; font-size: 2rem; margin-bottom: 35px; font-weight: 700; color: #ffea00;">
+                FINAL SCORE: <span id="final-score">0</span>
+            </div>
+            <button class="cyber-btn" onclick="startGame()">REBOOT SYSTEM</button>
+        </div>
+    </div>
+
+    <script>
+        const videoElement = document.getElementById('webcam');
+        const canvasElement = document.getElementById('gameCanvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        
+        const uiOverlay = document.getElementById('ui-overlay');
+        const instruction = document.getElementById('instruction');
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const scoreElement = document.getElementById('score');
+        const livesElement = document.getElementById('lives');
+        const timeLeftElement = document.getElementById('time-left');
+        const finalScoreElement = document.getElementById('final-score');
+        const gameOverTitle = document.getElementById('game-over-title');
+        const gameOverMsg = document.getElementById('game-over-msg');
+
+        let score = 0;
+        let lives = 3;
+        let timeLeft = 60;
+        let gameState = 'START'; 
+        let countdownInterval;
+        let warningTimeout;
+
+        // --- [ปรับปรุง] ขยายขนาดบอร์ดเป็น 600x420px และขยับให้อยู่กึ่งกลางหน้าจอ 1280x720 ---
+        const boardBounds = { x: 340, y: 80, width: 600, height: 420 };
+
+        // --- [ปรับปรุง] ปรับตำแหน่งช่องเสียบ (Target Slots) ทั้ง 6 ชิ้นบนบอร์ดใหญ่ใหม่ทั้งหมด ---
+        const targetSlots = {
+            'CPU': { x: 380, y: 170, width: 90, height: 90, label: 'CPU Socket', isFilled: false, color: '#39ff14' },
+            'HEATSINK': { x: 500, y: 165, width: 100, height: 100, label: 'Cooler Mount', isFilled: false, color: '#38bdf8' },
+            'RAM': { x: 630, y: 130, width: 40, height: 150, label: 'RAM Slot', isFilled: false, color: '#00f0ff' },
+            'SSD': { x: 710, y: 190, width: 80, height: 40, label: 'M.2 Slot', isFilled: false, color: '#ffea00' },
+            'GPU': { x: 390, y: 310, width: 220, height: 75, label: 'PCIe GPU Slot', isFilled: false, color: '#ff007f' },
+            'PSU': { x: 640, y: 310, width: 160, height: 110, label: 'ATX Power PSU', isFilled: false, color: '#f43f5e' }
+        };
+
+        // --- [ปรับปรุง] ขยายขนาดรูปและจัดกระจายคลังอุปกรณ์ด้านล่างบนหน้าจอความกว้าง 1280px ---
+        const gameItems = [
+            { id: 'CPU', name: 'CPU Core', x: 70, y: 580, width: 90, height: 90, color: '#39ff14', isDragging: false, isPlaced: false, imgSrc: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='5' y='5' width='90' height='90' rx='8' fill='%23334155' stroke='%23e2e8f0' stroke-width='4'/><rect x='22' y='22' width='56' height='56' rx='4' fill='%23cbd5e1'/><path d='M30 10h5v8h-5zm15 0h5v8h-5zm15 0h5v8h-5zM10 30h8v5h-8zm0 15h8v5h-8zm0 15h8v5h-8z' fill='%23eab308'/><text x='50' y='56' font-family='sans-serif' font-size='14' font-weight='bold' fill='%231e293b' text-anchor='middle'>Intel/AMD</text></svg>" },
+            { id: 'HEATSINK', name: 'Cooler Fan', x: 220, y: 575, width: 100, height: 100, color: '#38bdf8', isDragging: false, isPlaced: false, imgSrc: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='5' y='5' width='90' height='90' rx='10' fill='%23475569' stroke='%2394a3b8' stroke-width='4'/><line x1='15' y1='20' x2='85' y2='20' stroke='%23cbd5e1' stroke-width='4'/><line x1='15' y1='35' x2='85' y2='35' stroke='%23cbd5e1' stroke-width='4'/><line x1='15' y1='50' x2='85' y2='50' stroke='%23cbd5e1' stroke-width='4'/><line x1='15' y1='65' x2='85' y2='65' stroke='%23cbd5e1' stroke-width='4'/><line x1='15' y1='80' x2='85' y2='80' stroke='%23cbd5e1' stroke-width='4'/><circle cx='50' cy='50' r='30' fill='%231e293b' stroke='%2338bdf8' stroke-width='3'/><path d='M50 50 L35 30 A 15 15 0 0 1 50 20 Z' fill='%230f172a'/><path d='M50 50 L65 70 A 15 15 0 0 1 50 80 Z' fill='%230f172a'/><path d='M50 50 L70 35 A 15 15 0 0 1 80 50 Z' fill='%230f172a'/><path d='M50 50 L30 65 A 15 15 0 0 1 20 50 Z' fill='%230f172a'/><circle cx='50' cy='50' r='8' fill='%2338bdf8'/></svg>" },
+            { id: 'RAM', name: 'DDR5 RAM', x: 400, y: 545, width: 40, height: 150, color: '#00f0ff', isDragging: false, isPlaced: false, imgSrc: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 130'><rect x='2' y='2' width='26' height='126' rx='4' fill='%23065f46'/><rect x='6' y='15' width='18' height='16' fill='%231e293b'/><rect x='6' y='40' width='18' height='16' fill='%231e293b'/><rect x='6' y='65' width='18' height='16' fill='%231e293b'/><rect x='6' y='90' width='18' height='16' fill='%231e293b'/><path d='M2 124h26v4H2z' fill='%23eab308'/></svg>" },
+            { id: 'SSD', name: 'NVMe SSD', x: 520, y: 605, width: 80, height: 40, color: '#ffea00', isDragging: false, isPlaced: false, imgSrc: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 30'><rect x='2' y='2' width='56' height='26' rx='3' fill='%230f172a'/><rect x='4' y='6' width='8' height='18' fill='%23eab308'/><rect x='16' y='6' width='16' height='18' fill='%23334155'/><rect x='36' y='6' width='20' height='18' fill='%23475569'/></svg>" },
+            { id: 'GPU', name: 'RTX GPU', x: 700, y: 585, width: 220, height: 75, color: '#ff007f', isDragging: false, isPlaced: false, imgSrc: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60'><rect x='2' y='2' width='156' height='56' rx='6' fill='%231e293b' stroke='%23475569' stroke-width='2'/><circle cx='45' cy='30' r='18' fill='%230f172a' stroke='%2338bdf8' stroke-width='2'/><circle cx='115' cy='30' r='18' fill='%230f172a' stroke='%2338bdf8' stroke-width='2'/><path d='M10 50h140v4H10z' fill='%23ff007f'/></svg>" },
+            { id: 'PSU', name: 'ATX PSU', x: 1000, y: 570, width: 160, height: 110, color: '#f43f5e', isDragging: false, isPlaced: false, imgSrc: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 110 80'><rect x='2' y='2' width='106' height='76' rx='6' fill='%231e293b' stroke='%23475569' stroke-width='3'/><circle cx='40' cy='40' r='25' fill='%230f172a' stroke='%2364748b' stroke-width='2'/><circle cx='40' cy='40' r='18' fill='none' stroke='%23475569' stroke-dasharray='4,4'/><circle cx='40' cy='40' r='10' fill='none' stroke='%23475569' stroke-dasharray='2,2'/><rect x='82' y='20' width='16' height='10' rx='2' fill='%23000000'/><rect x='85' y='40' width='10' height='18' fill='%23334155'/><text x='88' y='14' font-family='sans-serif' font-size='8' font-weight='bold' fill='%23f43f5e' text-anchor='middle'>ATX</text></svg>" }
+        ];
+
+        gameItems.forEach(item => {
+            item.img = new Image();
+            item.img.src = item.imgSrc; 
+        });
+
+        function startGame() {
+            score = 0;
+            lives = 3;
+            timeLeft = 60;
+            gameState = 'PLAYING';
+            
+            for (let key in targetSlots) targetSlots[key].isFilled = false;
+            resetAllItemPositions();
+
+            scoreElement.textContent = score;
+            timeLeftElement.textContent = timeLeft;
+            updateLivesUI();
+
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
+            uiOverlay.style.display = 'flex';
+            instruction.style.display = 'block';
+
+            clearInterval(countdownInterval);
+            countdownInterval = setInterval(() => {
+                if (gameState === 'PLAYING') {
+                    timeLeft--;
+                    timeLeftElement.textContent = timeLeft;
+                    if (timeLeft <= 0) endGame(false, "หมดเวลาเชื่อมต่อระบบโครงข่าย!");
+                }
+            }, 1000);
+        }
+
+        // รีเซ็ตตำแหน่งอุปกรณ์เข้าสู่พิกัด HD ด้านล่าง
+        function resetAllItemPositions() {
+            gameItems[0].x = 70;   gameItems[0].y = 580;  gameItems[0].isDragging = false; gameItems[0].isPlaced = false;
+            gameItems[1].x = 220;  gameItems[1].y = 575;  gameItems[1].isDragging = false; gameItems[1].isPlaced = false;
+            gameItems[2].x = 400;  gameItems[2].y = 545;  gameItems[2].isDragging = false; gameItems[2].isPlaced = false;
+            gameItems[3].x = 520;  gameItems[3].y = 605;  gameItems[3].isDragging = false; gameItems[3].isPlaced = false;
+            gameItems[4].x = 700;  gameItems[4].y = 585;  gameItems[4].isDragging = false; gameItems[4].isPlaced = false;
+            gameItems[5].x = 1000; gameItems[5].y = 570;  gameItems[5].isDragging = false; gameItems[5].isPlaced = false;
+        }
+
+        // ดึงอุปกรณ์กลับคลังหากประกอบพลาด
+        function returnToHome(item) {
+            if (item.id === 'CPU') { item.x = 70; item.y = 580; }
+            if (item.id === 'HEATSINK') { item.x = 220; item.y = 575; }
+            if (item.id === 'RAM') { item.x = 400; item.y = 545; }
+            if (item.id === 'SSD') { item.x = 520; item.y = 605; }
+            if (item.id === 'GPU') { item.x = 700; item.y = 585; }
+            if (item.id === 'PSU') { item.x = 1000; item.y = 570; }
+            item.isDragging = false;
+        }
+
+        function showSystemWarning(msg) {
+            instruction.style.background = 'rgba(239, 68, 68, 0.25)'; 
+            instruction.style.borderColor = '#ef4444'; 
+            instruction.style.color = '#fecaca';
+            instruction.textContent = msg;
+            
+            clearTimeout(warningTimeout);
+            warningTimeout = setTimeout(() => {
+                instruction.style.background = 'rgba(0, 240, 255, 0.1)';
+                instruction.style.borderColor = '#00f0ff';
+                instruction.style.color = '#ffffff';
+                instruction.textContent = "⚡ ใช้นิ้วชี้และนิ้วโป้งหนีบเข้าหากัน (Pinch) เพื่อคีบจับชิ้นส่วนอุปกรณ์ ⚡";
+            }, 4000);
+        }
+
+        function updateLivesUI() {
+            let hearts = '';
+            for(let i=0; i<lives; i++) hearts += '❤️';
+            livesElement.textContent = hearts || '☠️ SYSTEM CRASHED';
+        }
+
+        function endGame(isWin, message) {
+            gameState = 'GAMEOVER';
+            clearInterval(countdownInterval);
+            
+            uiOverlay.style.display = 'none';
+            instruction.style.display = 'none';
+            gameOverScreen.style.display = 'flex';
+            finalScoreElement.textContent = score;
+
+            if (isWin) {
+                gameOverTitle.textContent = "MISSION COMPLETE";
+                gameOverTitle.style.color = "#39ff14";
+                gameOverTitle.style.textShadow = "0 0 20px rgba(57, 255, 20, 0.6)";
+                gameOverMsg.textContent = "ยอดเยี่ยมมาก! อุปกรณ์ครบถ้วน คอมพิวเตอร์บูทเครื่องได้สำเร็จ 100%";
+            } else {
+                gameOverTitle.textContent = "SYSTEM FAILURE";
+                gameOverTitle.style.color = "#ff007f";
+                gameOverTitle.style.textShadow = "0 0 20px rgba(255, 0, 127, 0.6)";
+                gameOverMsg.textContent = message;
+            }
+        }
+
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.65,
+            minTrackingConfidence: 0.65
+        });
+
+        hands.onResults(onHandResults);
+
+        // --- [ปรับปรุง] ซิงค์ขนาดกล้อง Input เป็น 1280x720 เพื่อการเรนเดอร์ AR ที่เสถียรขึ้น ---
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({ image: videoElement });
+            },
+            width: 1280,
+            height: 720
+        });
+        camera.start();
+
+        function getDistance(p1, p2) {
+            return Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+        }
+
+        function onHandResults(results) {
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            
+            canvasCtx.save();
+            canvasCtx.translate(canvasElement.width, 0);
+            canvasCtx.scale(-1, 1);
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+            canvasCtx.restore();
+
+            canvasCtx.fillStyle = 'rgba(3, 7, 18, 0.45)';
+            canvasCtx.fillRect(0, 0, canvasElement.width, canvasElement.height);
+
+            drawMotherboard();
+
+            if (gameState === 'PLAYING' && results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+
+                const thumbTip = { x: (1 - landmarks[4].x) * canvasElement.width, y: landmarks[4].y * canvasElement.height };
+                const indexTip = { x: (1 - landmarks[8].x) * canvasElement.width, y: landmarks[8].y * canvasElement.height };
+
+                const pinchX = (thumbTip.x + indexTip.x) / 2;
+                const pinchY = (thumbTip.y + indexTip.y) / 2;
+
+                const pinchDistance = getDistance(landmarks[4], landmarks[8]);
+                const isPinching = pinchDistance < 0.12; 
+
+                canvasCtx.beginPath();
+                canvasCtx.arc(pinchX, pinchY, isPinching ? 10 : 18, 0, 2 * Math.PI);
+                canvasCtx.strokeStyle = isPinching ? '#ff007f' : '#00f0ff';
+                canvasCtx.lineWidth = 3;
+                canvasCtx.stroke();
+                
+                canvasCtx.beginPath();
+                canvasCtx.arc(pinchX, pinchY, 3, 0, 2 * Math.PI);
+                canvasCtx.fillStyle = '#ffffff';
+                canvasCtx.fill();
+
+                if (isPinching) {
+                    gameItems.forEach(item => {
+                        if (item.isPlaced) return;
+
+                        const isOverItem = pinchX > item.x && pinchX < item.x + item.width &&
+                                           pinchY > item.y && pinchY < item.y + item.height;
+                        
+                        if (isOverItem && !gameItems.some(i => i.isDragging && i !== item)) {
+                            item.isDragging = true;
+                        }
+
+                        if (item.isDragging) {
+                            item.x = pinchX - item.width / 2;
+                            item.y = pinchY - item.height / 2;
+                        }
+                    });
+                } else {
+                    gameItems.forEach(item => {
+                        if (item.isDragging) {
+                            item.isDragging = false;
+                            
+                            const slot = targetSlots[item.id];
+                            const itemCenterX = item.x + item.width / 2;
+                            const itemCenterY = item.y + item.height / 2;
+                            
+                            const isOverCorrectSlot = itemCenterX > slot.x && itemCenterX < slot.x + slot.width &&
+                                                      itemCenterY > slot.y && itemCenterY < slot.y + slot.height;
+
+                            const isOverMotherboard = itemCenterX > boardBounds.x && itemCenterX < boardBounds.x + boardBounds.width &&
+                                                      itemCenterY > boardBounds.y && itemCenterY < boardBounds.y + boardBounds.height;
+
+                            if (isOverCorrectSlot) {
+                                // เช็กล็อกลำดับ (ต้องมี CPU ก่อนติดตั้ง Heatsink)
+                                if (item.id === 'HEATSINK' && !targetSlots['CPU'].isFilled) {
+                                    returnToHome(item);
+                                    showSystemWarning("⚠️ ล้มเหลว! ต้องติดตั้ง CPU ก่อนประกอบฮีทซิงค์ระบายความร้อน");
+                                    return;
+                                }
+
+                                slot.isFilled = true;
+                                item.isPlaced = true;
+                                item.x = slot.x;
+                                item.y = slot.y;
+                                
+                                score += 10;
+                                scoreElement.textContent = score;
+
+                                const allFilled = Object.values(targetSlots).every(s => s.isFilled);
+                                if (allFilled) endGame(true);
+                            } else {
+                                returnToHome(item);
+                                if (isOverMotherboard) {
+                                    lives--;
+                                    updateLivesUI();
+                                    if (lives <= 0) endGame(false, "ไฟฟ้าลัดวงจรรุนแรง ระบบค้างอย่างถาวร!");
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+
+            gameItems.forEach(item => {
+                if (item.img && item.img.complete) {
+                    canvasCtx.drawImage(item.img, item.x, item.y, item.width, item.height);
+                }
+
+                canvasCtx.strokeStyle = item.isPlaced ? '#39ff14' : (item.isDragging ? '#ffffff' : 'rgba(255,255,255,0.2)');
+                canvasCtx.lineWidth = 2;
+                canvasCtx.strokeRect(item.x, item.y, item.width, item.height);
+
+                if (!item.isPlaced && !item.isDragging) {
+                    canvasCtx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+                    canvasCtx.font = 'bold 12px sans-serif';
+                    canvasCtx.fillText(item.name, item.x, item.y - 8);
+                }
+            });
+        }
+
+        function drawMotherboard() {
+            canvasCtx.fillStyle = 'rgba(6, 78, 59, 0.45)'; 
+            canvasCtx.fillRect(boardBounds.x, boardBounds.y, boardBounds.width, boardBounds.height);
+            canvasCtx.strokeStyle = '#00f0ff';
+            canvasCtx.lineWidth = 2;
+            canvasCtx.strokeRect(boardBounds.x, boardBounds.y, boardBounds.width, boardBounds.height);
+
+            canvasCtx.fillStyle = '#00f0ff';
+            canvasCtx.font = 'bold 16px "Orbitron", sans-serif';
+            canvasCtx.fillText("CYBER-BOARD V2.5 PRO HD", boardBounds.x + 25, boardBounds.y + 40);
+
+            // คลังเก็บของด้านล่าง (Inventory Bar - ปรับให้กว้างขึ้น)
+            canvasCtx.fillStyle = 'rgba(7, 11, 22, 0.85)';
+            canvasCtx.fillRect(0, 530, 1280, 190);
+            canvasCtx.strokeStyle = 'rgba(255, 0, 127, 0.4)';
+            canvasCtx.lineWidth = 2;
+            canvasCtx.strokeRect(0, 530, 1280, 190);
+            
+            canvasCtx.fillStyle = 'rgba(255, 0, 127, 0.6)';
+            canvasCtx.font = 'bold 12px "Orbitron", sans-serif';
+            canvasCtx.fillText("SPARE HARDWARE STOCK (6 ITEMS AVAILABLE)", 30, 555);
+
+            // วาดเป้าช่องเสียบ
+            for (let key in targetSlots) {
+                const slot = targetSlots[key];
+                canvasCtx.strokeStyle = slot.isFilled ? '#39ff14' : 'rgba(255, 255, 255, 0.3)';
+                canvasCtx.setLineDash(slot.isFilled ? [] : [4, 4]); 
+                canvasCtx.lineWidth = 2;
+                
+                canvasCtx.fillStyle = slot.isFilled ? 'rgba(57, 255, 20, 0.05)' : 'rgba(255, 255, 255, 0.02)';
+                canvasCtx.fillRect(slot.x, slot.y, slot.width, slot.height);
+                canvasCtx.strokeRect(slot.x, slot.y, slot.width, slot.height);
+                canvasCtx.setLineDash([]); 
+
+                if (!slot.isFilled) {
+                    canvasCtx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+                    canvasCtx.font = 'bold 10px sans-serif';
+                    canvasCtx.fillText(slot.label, slot.x + 6, slot.y + slot.height / 2 + 3);
+                }
+            }
+        }
+    </script>
+</body>
+</html>
